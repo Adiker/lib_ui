@@ -11,6 +11,7 @@
 #include "styles/style_widgets.h"
 
 #include <QtGui/QtEvents>
+#include <QtGui/QPainterPath>
 #include <QAccessible>
 
 namespace Ui {
@@ -18,6 +19,17 @@ namespace {
 
 constexpr auto kMaxLabelLines = 3;
 constexpr auto kPremiumLockedOpacity = 0.6;
+
+int LabelSkip(const style::SideBarButton &button) {
+	return st::sideBarActivePill.isEmpty() ? button.textSkip : style::ConvertScale(2);
+}
+
+int LabelLines(const Text::String &text, int width) {
+	return !st::sideBarActivePill.isEmpty()
+		&& text.maxWidth() > width
+		&& !text.toString().contains(QChar(' '))
+		? 1 : kMaxLabelLines;
+}
 
 } // namespace
 
@@ -163,9 +175,10 @@ int SideBarButton::resizeGetHeight(int newWidth) {
 	if (!_showText) {
 		return result;
 	}
+	const auto room = newWidth - 2 * LabelSkip(_st);
 	const auto text = std::min(
-		_text.countHeight(newWidth - _st.textSkip * 2),
-		_st.style.font->height * kMaxLabelLines);
+		_text.countHeight(room),
+		_st.style.font->height * LabelLines(_text, room));
 	const auto add = text - _st.style.font->height;
 	return result + std::max(add, 0);
 }
@@ -174,24 +187,33 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 	const auto clip = e->rect();
 
-	const auto &bg = _active ? _st.textBgActive : _st.textBg;
+	const auto md3 = !st::sideBarActivePill.isEmpty();
+	const auto &bg = (_active && !md3) ? _st.textBgActive : _st.textBg;
 	p.fillRect(clip, bg);
-	if (_active && _showIcon && !st::sideBarActivePill.isEmpty()) {
-		const auto &icon = computeIcon();
+	if (md3) {
 		const auto pill = st::sideBarActivePill;
-		const auto center = QPoint(
-			iconLeft() + icon.width() / 2,
-			iconTop() + icon.height() / 2);
+		auto bounds = rect().adjusted(3, 2, -3, -2);
+		if (_showIcon) {
+			const auto &icon = computeIcon();
+			const auto center = QPoint(
+				iconLeft() + icon.width() / 2,
+				iconTop() + icon.height() / 2);
+			bounds = QRect(center - QPoint(pill.width() / 2, pill.height() / 2), pill);
+		}
 		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::sideBarActivePillBg);
-		p.drawRoundedRect(
-			QRect(center - QPoint(pill.width() / 2, pill.height() / 2), pill),
-			pill.height() / 2.,
-			pill.height() / 2.);
+		auto path = QPainterPath();
+		const auto radius = std::min(bounds.height(), pill.height()) / 2.;
+		path.addRoundedRect(bounds, radius, radius);
+		if (_active) {
+			p.fillPath(path, st::sideBarActivePillBg);
+		}
+		p.save();
+		p.setClipPath(path, Qt::IntersectClip);
+		RippleButton::paintRipple(p, 0, 0);
+		p.restore();
+	} else {
+		RippleButton::paintRipple(p, 0, 0);
 	}
-
-	RippleButton::paintRipple(p, 0, 0);
 
 	if (_lock.locked) {
 		p.setOpacity(kPremiumLockedOpacity);
@@ -210,11 +232,11 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 	if (_showText) {
 		p.setPen(_active ? _st.textFgActive : _st.textFg);
 		_text.draw(p, {
-			.position = { _st.textSkip, _st.textTop },
-			.availableWidth = (width() - 2 * _st.textSkip),
+			.position = { LabelSkip(_st), _st.textTop },
+			.availableWidth = (width() - 2 * LabelSkip(_st)),
 			.align = style::al_top,
 			.pausedEmoji = _paused && _paused(),
-			.elisionLines = kMaxLabelLines,
+			.elisionLines = LabelLines(_text, width() - 2 * LabelSkip(_st)),
 		});
 	}
 
@@ -248,7 +270,7 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 		const auto size = icon.size() / style::DevicePixelRatio();
 		if (_showText) {
 			const auto lineWidths = _text.countLineWidths(
-				width() - 2 * _st.textSkip,
+				width() - 2 * LabelSkip(_st),
 				{ .reserve = kMaxLabelLines });
 			if (lineWidths.empty()) {
 				return;

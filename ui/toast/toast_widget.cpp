@@ -8,6 +8,7 @@
 
 #include "ui/image/image_prepare.h"
 #include "ui/painter.h"
+#include "ui/style/style_core.h"
 #include "ui/text/text_utilities.h"
 #include "ui/ui_utility.h"
 #include "ui/widgets/labels.h"
@@ -468,7 +469,19 @@ void Widget::updateGeometry() {
 			const auto add = _addToAttach.current();
 			switch (_attach) {
 			case RectPart::None:
-				return middle;
+				return style::Md3Enabled()
+					? QPoint(
+						middle.x(),
+						std::max(
+							_st->margin.top(),
+							outer.height()
+								- height
+								- style::ConvertScale(88))
+							+ anim::interpolate(
+								style::ConvertScale(24),
+								0,
+								level))
+					: middle;
 			case RectPart::Left:
 				return QPoint(
 					interpolated(-width, _st->margin.left() + add),
@@ -501,8 +514,9 @@ void Widget::setShownLevel(float64 shownLevel) {
 		return;
 	}
 	_shownLevel = shownLevel;
-	if (_attach != RectPart::None) {
+	if (_attach != RectPart::None || style::Md3Enabled()) {
 		_updateShownGeometry(_shownLevel);
+		update();
 	} else {
 		update();
 	}
@@ -510,7 +524,21 @@ void Widget::setShownLevel(float64 shownLevel) {
 
 void Widget::paintBackground(QPainter &p) {
 	auto hq = PainterHighQualityEnabler(p);
-	_roundRect.paint(p, rect());
+	if (!style::Md3Enabled()) {
+		_roundRect.paint(p, rect());
+		return;
+	}
+	const auto r = QRectF(rect()).marginsRemoved({ 0.5, 0.5, 0.5, 0.5 });
+	const auto radius = std::min(
+		double(style::ConvertScale(18)),
+		r.height() / 2.);
+	auto bg = st::toastBg->c;
+	bg.setAlpha(255);
+	auto line = st::toastFg->c;
+	line.setAlphaF(0.10);
+	p.setPen(QPen(line, 1.));
+	p.setBrush(bg);
+	p.drawRoundedRect(r, radius, radius);
 }
 
 void Widget::paintToProxy() {
