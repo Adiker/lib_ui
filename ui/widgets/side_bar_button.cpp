@@ -9,6 +9,7 @@
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "styles/style_widgets.h"
+#include "styles/palette.h"
 
 #include <QtGui/QtEvents>
 #include <QtGui/QPainterPath>
@@ -170,6 +171,34 @@ void SideBarButton::setShowText(bool shown) {
 	update();
 }
 
+float64 SideBarButton::plaqueHover() const {
+	return _hover.value(isOver() ? 1. : 0.);
+}
+
+void SideBarButton::setPlaque(bool plaque, Fn<void()> whole) {
+	_whole = std::move(whole);
+	if (_plaque == plaque) {
+		return;
+	}
+	_plaque = plaque;
+	setAttribute(Qt::WA_OpaquePaintEvent, !plaque);
+	_iconCache = _iconCacheActive = QImage();
+	update();
+}
+
+void SideBarButton::onStateChanged(State was, StateChangeSource source) {
+	RippleButton::onStateChanged(was, source);
+	const auto wasOver = (was & StateFlag::Over);
+	if (_plaque && (bool(wasOver) != isOver())) {
+		_hover.start([=] {
+			update();
+			if (_whole) {
+				_whole();
+			}
+		}, wasOver ? 1. : 0., isOver() ? 1. : 0., st::universalDuration);
+	}
+}
+
 int SideBarButton::resizeGetHeight(int newWidth) {
 	auto result = _st.minHeight;
 	if (!_showText) {
@@ -189,8 +218,18 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 
 	const auto md3 = !st::sideBarActivePill.isEmpty();
 	const auto &bg = (_active && !md3) ? _st.textBgActive : _st.textBg;
-	p.fillRect(clip, bg);
-	if (md3) {
+	if (_whole) {
+	} else if (_plaque) {
+		const auto skip = std::max(
+			(width() - st::sideBarActivePill.width()) / 2,
+			0);
+		p.fillRect(
+			rect().adjusted(skip, 0, -skip, 0),
+			Md3PlaqueBg(_st.textBg->c));
+	} else {
+		p.fillRect(clip, bg);
+	}
+	if (md3 && !_whole) {
 		const auto pill = st::sideBarActivePill;
 		auto bounds = rect().adjusted(3, 2, -3, -2);
 		if (_showIcon) {
@@ -205,13 +244,20 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 		const auto radius = std::min(bounds.height(), pill.height()) / 2.;
 		path.addRoundedRect(bounds, radius, radius);
 		if (_active) {
-			p.fillPath(path, st::sideBarActivePillBg);
+			p.fillPath(path, _plaque
+				? st::activeButtonBg
+				: st::sideBarActivePillBg);
+		} else if (const auto hover = _plaque ? plaqueHover() : 0.
+			; hover > 0.) {
+			auto over = _st.textFgActive->c;
+			over.setAlphaF(.08 * hover);
+			p.fillPath(path, over);
 		}
 		p.save();
 		p.setClipPath(path, Qt::IntersectClip);
 		RippleButton::paintRipple(p, 0, 0);
 		p.restore();
-	} else {
+	} else if (!_whole) {
 		RippleButton::paintRipple(p, 0, 0);
 	}
 
@@ -324,12 +370,20 @@ void SideBarButton::paintIcon(
 		QPoint position,
 		int outerWidth) const {
 	const auto &icon = computeIcon();
-	const auto color = _active ? _st.textFgActive : _st.textFg;
+	const auto color = (_active && _plaque)
+		? st::activeButtonFg
+		: _active
+		? _st.textFgActive
+		: _st.textFg;
 	const auto rect = style::rtlrect(
 		QRect(position, icon.size()),
 		outerWidth);
 	if (!_iconPainter || !_iconPainter(p, rect, color->c)) {
-		icon.paint(p, position, outerWidth);
+		if (_active && _plaque) {
+			icon.paint(p, position, outerWidth, color->c);
+		} else {
+			icon.paint(p, position, outerWidth);
+		}
 	}
 }
 

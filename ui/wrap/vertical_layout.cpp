@@ -7,6 +7,8 @@
 #include "ui/wrap/vertical_layout.h"
 
 #include "ui/ui_utility.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 
 #include <QAccessible>
 
@@ -133,12 +135,27 @@ int VerticalLayout::moveChildGetSkip(
 RpWidget *VerticalLayout::insertChild(
 		int atPosition,
 		object_ptr<RpWidget> child,
-		const style::margins &margin,
+		const style::margins &requestedMargin,
 		style::align align) {
 	Expects(atPosition >= 0 && atPosition <= _rows.size());
 	Expects(!_inResize);
 
 	if (const auto weak = AttachParentChild(this, child)) {
+		auto margin = requestedMargin;
+		if (style::Md3Grouped()
+			&& property("md3BoxRows").toBool()
+			&& dynamic_cast<Checkbox*>(weak)
+			&& !(align & style::al_right)
+			&& !weak->property("md3GroupedFill").toBool()) {
+			const auto side = style::ConvertScale(20);
+			const auto skip = style::ConvertScale(9);
+			margin = style::margins(
+				std::max(side, margin.left()),
+				std::max(skip, margin.top()),
+				std::max(side, margin.right()),
+				std::max(skip, margin.bottom()));
+			SetupGroupedRowBackground(weak, margin);
+		}
 		const auto converted = (align == style::al_justify)
 			? kAlignJustify
 			: (align & style::al_left)

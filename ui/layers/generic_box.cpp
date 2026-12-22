@@ -14,6 +14,9 @@
 namespace Ui {
 
 void GenericBox::prepare() {
+	if (style::Md3Grouped()) {
+		_content->setProperty("md3BoxRows", true);
+	}
 	_init(this);
 
 	const auto currentWidth = width();

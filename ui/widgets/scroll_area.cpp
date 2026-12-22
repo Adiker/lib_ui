@@ -650,7 +650,8 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 		const auto angle = ev->angleDelta();
 		if (SmoothScrollEnabled
 			&& ev->phase() == Qt::NoScrollPhase
-			&& ev->pixelDelta().isNull()
+			&& (ev->pixelDelta().isNull()
+				|| !ev->device()->capabilities().testFlag(QInputDevice::Capability::PixelScroll))
 			&& angle.y() != 0
 			&& angle.x() == 0
 			&& !(ev->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))
@@ -663,7 +664,11 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 			const auto left = _smoothScroll.animating()
 				? (_smoothTotal - _smoothApplied)
 				: 0;
-			_smoothTotal = left + step;
+			if (!step) {
+				return QScrollArea::viewportEvent(e);
+			}
+			const auto carry = ((left > 0) == (step > 0)) ? left : 0;
+			_smoothTotal = std::clamp(carry + step, -scrollTop(), scrollTopMax() - scrollTop());
 			_smoothApplied = 0;
 			_smoothScroll.stop();
 			_smoothScroll.start([=] {
@@ -676,6 +681,9 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 				}
 			}, 0., 1., 220, anim::easeOutCubic);
 			return true;
+		}
+		if (_smoothScroll.animating() && (angle.y() || ev->pixelDelta().y())) {
+			_smoothScroll.stop();
 		}
 		if (_wheelDirectionLocked || _crossAxisWheelProcess) {
 			const auto phase = ev->phase();

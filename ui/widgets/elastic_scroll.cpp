@@ -517,6 +517,7 @@ void ElasticScroll::trackWheelVelocity(
 	// and processing-time deltas of 1-2ms would inflate the velocity by
 	// an order of magnitude, launching the release bounce way too far.
 	const auto eventTime = timestamp ? timestamp : crl::now();
+	_smoothWheel.stop();
 	const auto momentum = (phase == Qt::ScrollMomentum);
 	if (phase != Qt::ScrollUpdate && !momentum) {
 		if (phase == Qt::ScrollBegin) {
@@ -925,12 +926,14 @@ bool ElasticScroll::handleWheelEvent(
 			if (SmoothScroll()
 				&& source == WheelSource::Wheel
 				&& !multiply
-				&& e->pixelDelta().isNull()
+				&& (e->pixelDelta().isNull()
+					|| !e->device()->capabilities().testFlag(QInputDevice::Capability::PixelScroll))
 				&& delta != 0) {
 				const auto left = _smoothWheel.animating()
 					? (_smoothTotal - _smoothApplied)
 					: 0;
-				_smoothTotal = left + int(base::SafeRound(
+				const auto carry = ((left > 0) == (delta > 0)) ? left : 0;
+				_smoothTotal = carry + int(base::SafeRound(
 					delta * SmoothScrollSpeed()));
 				_smoothApplied = 0;
 				_smoothWheel.stop();
@@ -944,6 +947,9 @@ bool ElasticScroll::handleWheelEvent(
 					}
 				}, 0., 1., 220, anim::easeOutCubic);
 			} else {
+				if (delta) {
+					_smoothWheel.stop();
+				}
 				tryScrollTo(_state.visibleFrom + delta);
 			}
 			_movement = Movement::None;

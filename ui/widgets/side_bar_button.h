@@ -8,6 +8,7 @@
 
 #include "ui/widgets/buttons.h"
 #include "ui/text/text.h"
+#include "ui/effects/animations.h"
 
 namespace style {
 struct SideBarButton;
@@ -37,6 +38,8 @@ public:
 	void setLocked(bool locked);
 	void setShowIcon(bool shown);
 	void setShowText(bool shown);
+	void setPlaque(bool plaque, Fn<void()> whole = nullptr);
+	[[nodiscard]] float64 plaqueHover() const;
 
 	int resizeGetHeight(int newWidth) override;
 
@@ -51,6 +54,7 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
+	void onStateChanged(State was, StateChangeSource source) override;
 
 	[[nodiscard]] const style::icon &computeIcon() const;
 	[[nodiscard]] int iconLeft() const;
@@ -71,6 +75,9 @@ private:
 	bool _badgeMuted = false;
 	bool _showIcon = true;
 	bool _showText = true;
+	bool _plaque = false;
+	Fn<void()> _whole;
+	Ui::Animations::Simple _hover;
 
 	Fn<bool()> _paused;
 	Fn<bool(QPainter &, QRect, QColor)> _iconPainter;
